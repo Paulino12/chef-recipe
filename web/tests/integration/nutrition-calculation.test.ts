@@ -67,7 +67,9 @@ describe("linked nutrition", () => {
     expect(linked("2 PTN Burger sauce").perServing.energyKcal).toBe(20);
     expect(linked("2 Portions Burger sauce").perServing.energyKcal).toBe(20);
     expect(linked("10 EA Burger sauce (900G)").perServing.energyKcal).toBe(180);
-    expect(linked("10 EA Burger sauce").status).toBe("unavailable");
+    const each = linked("10 EA Burger sauce");
+    expect(each.status).toBe("unavailable");
+    expect(each.lines[0].explanation).toContain("10 PTN");
   });
   it("uses per-100g energy without inventing missing nutrients", () => {
     const result = linked("900 G Burger sauce", { id: "sauce", nutrition: { per100g: { energyKcal: 200 } } });
@@ -101,6 +103,33 @@ describe("linked nutrition", () => {
 });
 
 describe("catalog-wide ingredient normalization", () => {
+  it("uses a disclosed unsalted estimate for plain butter and keeps salted butter distinct", () => {
+    const butter = estimateText("100 G Butter");
+    expect(butter.lines[0].explanation).toContain("Assumes unsalted");
+    expect(butter.totals).toMatchObject({ energyKcal: 745, saturatesG: 52.1, saltG: 0.02 });
+    expect(estimateText("100 G Salted butter").totals.saltG).toBe(1.825);
+    expect(estimateText("100 G Butter Roll Unsalted Isigny AOC").totals).toEqual(butter.totals);
+  });
+  it("excludes impossible saturated fat while keeping other known nutrients", () => {
+    const result = estimateRecipeNutrition({ ingredients: [{ text: "100 G Samplefood" }], portions: 1,
+      catalog: [{ ...catalog[0], item: "Samplefood", fatGPer100g: 3, saturatesGPer100g: 9 }] });
+    expect(result.totals).toMatchObject({ fatG: 3, saturatesG: null });
+    expect(result.lines[0].explanation).toContain("excluded");
+  });
+  it("counts frozen fries, oil and salt separately in Rock salted fries", () => {
+    const result = estimateRecipeNutrition({ ingredients: [
+      { text: "2.5 KG Thin cut fries" }, { text: "20 G Sea salt" }, { text: "150 ML Vegetable oil" },
+    ], portions: 10, catalog });
+    expect(result.matchedIngredientCount).toBe(3);
+    expect(result.lines[0]).toMatchObject({ foodCode: "supplement-thin-fries", amountG: 2500 });
+    expect(estimateText("100 G Thin-cut French fries").totals.energyKcal).toBe(179);
+    expect(estimateText("10 PTN Skinny fries").lines[0].status).toBe("unsupported_unit");
+  });
+  it.each(["Peanut butter", "Cocoa butter", "Butter beans", "Vegan butter", "Sweet potato fries",
+    "Cooked fries", "Coconut chips", "Chocolate chips", "Chips"])("keeps %s separate from generic defaults", (food) => {
+    const line = estimateText("100 G " + food).lines[0];
+    expect(["supplement-unsalted-butter", "supplement-thin-fries", "17-685"]).not.toContain(line.foodCode);
+  });
   it.each([
     ["1 KG Panini baguette", "supplement-panini"],
     ["200 G Real mayonnaise", "17-654"],

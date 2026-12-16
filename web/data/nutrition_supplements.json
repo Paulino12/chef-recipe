@@ -30,5 +30,37 @@
     "source_url": "https://www.lbpbakeries.com/product/panini-white-27-ts/",
     "reviewed_at": "2026-12-16",
     "estimate_note": "Generic plain panini estimate based on LBP Bakeries; check against your supplier specification."
+  },
+  {
+    "food_code": "supplement-thin-fries",
+    "food_name": "Thin cut fries, frozen",
+    "description": "McCain Quick Cook French Fries, frozen as sold. Sugars declared below 0.5g per 100g.",
+    "group": "Potatoes",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 750,
+    "energy_kcal_per_100g": 179,
+    "fat_g_per_100g": 5.4,
+    "saturates_g_per_100g": 0.7,
+    "sugars_g_per_100g": null,
+    "salt_g_per_100g": 0.2,
+    "source_url": "https://www.tesco.com/shop/en-GB/products/279782798",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Assumes frozen weight before cooking, based on McCain Quick Cook French Fries. Sugars below 0.5 g per 100 g are excluded. Check your supplier's label."
+  },
+  {
+    "food_code": "supplement-unsalted-butter",
+    "food_name": "Unsalted butter",
+    "description": "Generic estimate from Tesco British Unsalted Butter. Catalogue 17-661 reports saturates above total fat.",
+    "group": "Dairy",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 3062,
+    "energy_kcal_per_100g": 745,
+    "fat_g_per_100g": 82.2,
+    "saturates_g_per_100g": 52.1,
+    "sugars_g_per_100g": 0.6,
+    "salt_g_per_100g": 0.02,
+    "source_url": "https://www.tesco.com/shop/en-GB/products/290921181",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Generic estimate based on Tesco British Unsalted Butter."
   }
 ]

@@ -376,6 +376,11 @@ function resolveNutritionAmountG(
   }
 }
 
+function hasInvalidSaturates(entry: NutritionCatalogEntry) {
+  return entry.fatGPer100g !== null && entry.saturatesGPer100g !== null &&
+    entry.saturatesGPer100g > entry.fatGPer100g;
+}
+
 function buildPer100Contribution(
   valuePer100g: number | null,
   amountG: number | null,
@@ -678,6 +683,12 @@ function resolveSubRecipeLine({ text, qty, unit, subRecipeId, options }: {
     source = "ingredient estimate (not saved)";
   }
   // EA alone is not a portion. Only an explicit total weight makes EA convertible.
+  if (unit === "EA" && explicitLineWeight(text) === null) {
+    return {
+      ...base,
+      explanation: `Linked to ${recipe.title || "a recipe"}. If each means one serving, use ${qty} PTN. Otherwise add the total weight in parentheses.`,
+    };
+  }
   const amountG = unit === "PTN"
     ? weight && weight > 0 ? qty * weight : null
     : resolveNutritionAmountG(qty, unit, null, text);
@@ -780,6 +791,9 @@ export function estimateRecipeNutrition(options: {
         foodCode: match.entry.foodCode,
         score: match.score,
         status: "unsupported_unit" as const,
+        explanation: unit === "PTN"
+          ? `Found ${match.entry.item}. Link the portion to a recipe or enter its weight in grams.`
+          : undefined,
       };
     }
 
@@ -797,7 +811,9 @@ export function estimateRecipeNutrition(options: {
         unit === "EA" && explicitLineWeight(matchText) !== null
           ? "Using the parenthesised total weight for this line."
           : null,
-        match.entry.estimateNote ?? match.explanation,
+        match.assumption,
+        match.entry.estimateNote ?? (match.assumption ? null : match.explanation),
+        hasInvalidSaturates(match.entry) ? "Saturates exceed total fat in the catalog and were excluded." : null,
       ].filter(Boolean).join(" ") || undefined,
     };
   });
@@ -819,7 +835,7 @@ export function estimateRecipeNutrition(options: {
         energyKj: buildPer100Contribution(entry.energyKjPer100g, line.amountG),
         energyKcal: buildPer100Contribution(entry.energyKcalPer100g, line.amountG),
         fatG: buildPer100Contribution(entry.fatGPer100g, line.amountG),
-        saturatesG: buildPer100Contribution(entry.saturatesGPer100g, line.amountG),
+        saturatesG: hasInvalidSaturates(entry) ? null : buildPer100Contribution(entry.saturatesGPer100g, line.amountG),
         sugarsG: buildPer100Contribution(entry.sugarsGPer100g, line.amountG),
         saltG: buildPer100Contribution(entry.saltGPer100g, line.amountG),
       };
