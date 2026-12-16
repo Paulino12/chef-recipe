@@ -80,17 +80,17 @@ function formatNumber(value: number | null) {
 }
 
 function trafficLightPillShellClass(riPercent: number | null) {
-  if (riPercent === null) return "border-slate-300 bg-slate-500 text-white";
-  if (riPercent <= 5) return "border-lime-500 bg-lime-500 text-white";
-  if (riPercent <= 20) return "border-amber-500 bg-amber-500 text-white";
-  return "border-orange-500 bg-orange-500 text-white";
+  if (riPercent === null) return "border-slate-300 bg-slate-50 text-slate-950";
+  if (riPercent <= 5) return "border-lime-300 bg-lime-50 text-lime-950";
+  if (riPercent <= 20) return "border-amber-300 bg-amber-50 text-amber-950";
+  return "border-orange-300 bg-orange-50 text-orange-950";
 }
 
 function trafficLightPillBadgeClass(riPercent: number | null) {
-  if (riPercent === null) return "text-slate-700";
-  if (riPercent <= 5) return "text-lime-700";
-  if (riPercent <= 20) return "text-amber-700";
-  return "text-orange-700";
+  if (riPercent === null) return "bg-slate-200 text-slate-900";
+  if (riPercent <= 5) return "bg-lime-300 text-lime-950";
+  if (riPercent <= 20) return "bg-amber-300 text-amber-950";
+  return "bg-orange-500 text-orange-950";
 }
 
 function resolveReturnTo(value?: string) {
@@ -265,32 +265,32 @@ export default async function RecipePage({
   const nutritionPills = [
     {
       key: "energy",
-      label: "kJ/kcal",
-      value: `${formatNumber(energyKjPerServing)}/${formatNumber(energyKcalPerServing)}`,
+      label: "Energy",
+      value: energyKcalPerServing,
       ri: riEnergy,
     },
     {
       key: "fat",
       label: "Fat",
-      value: `${formatNumber(fatPerServing)}g`,
+      value: fatPerServing,
       ri: riFat,
     },
     {
       key: "saturates",
       label: "Sat fat",
-      value: `${formatNumber(saturatesPerServing)}g`,
+      value: saturatesPerServing,
       ri: riSaturates,
     },
     {
       key: "sugars",
       label: "Sugar",
-      value: `${formatNumber(sugarsPerServing)}g`,
+      value: sugarsPerServing,
       ri: riSugars,
     },
     {
       key: "salt",
       label: "Salt",
-      value: `${formatNumber(saltPerServing)}g`,
+      value: saltPerServing,
       ri: riSalt,
     },
   ] as const;
@@ -613,50 +613,50 @@ export default async function RecipePage({
           </CardHeader>
           {nutritionWorkflow.canShowNutritionCard ? (
             <CardContent className="space-y-4">
-              <div className="rounded-2xl border border-border/70 bg-linear-to-br from-stone-50 to-white p-4 shadow-sm">
-                <div className="flex flex-wrap items-center justify-center gap-6">
+              <div className="@container tabular-nums [overflow-wrap:anywhere]">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                  <p className="text-sm font-semibold">Per serving</p>
+                  <p className="text-xs text-muted-foreground">% of daily reference intake (RI)</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2 @[30rem]:grid-cols-4 @[42rem]:grid-cols-[minmax(0,1.55fr)_repeat(4,minmax(0,1fr))] @[42rem]:gap-3">
                   {nutritionPills.map((pill) => (
                     <div
                       key={pill.key}
                       className={cn(
-                        "flex min-h-40 w-[125px] flex-col justify-between rounded-[30px] border-2 px-3 py-4 shadow-sm",
+                        "flex min-w-0 flex-col items-center gap-2 rounded-2xl border px-2 py-3 text-center",
+                        pill.key === "energy" && "col-span-full @[42rem]:col-span-1",
                         trafficLightPillShellClass(pill.ri),
                       )}
                     >
-                      <div className="space-y-3">
-                        <p className="text-center text-[11px] font-bold uppercase tracking-[0.14em]">
-                          {pill.label}
-                        </p>
-                        <p className="text-center text-[1.5rem] font-black leading-none tracking-tight">
-                          {pill.value}
-                        </p>
+                      <p className="text-xs font-bold uppercase tracking-wider">{pill.label}</p>
+                      <div className="flex w-full flex-1 flex-col justify-center gap-1">
+                        {pill.value !== null ? (
+                          <p className="text-2xl font-extrabold leading-tight tracking-tight">
+                            {formatNumber(pill.value)}{" "}
+                            <span className="text-sm font-semibold">{pill.key === "energy" ? "kcal" : "g"}</span>
+                          </p>
+                        ) : pill.key !== "energy" || energyKjPerServing === null ? <p>—</p> : null}
+                        {pill.key === "energy" && energyKjPerServing !== null ? (
+                          <p className="text-sm font-semibold">{formatNumber(energyKjPerServing)} kJ</p>
+                        ) : null}
                       </div>
-                      <div className="mt-4 rounded-full bg-white px-3 py-1.5 text-center shadow-inner">
-                        <span
-                          className={cn(
-                            "text-base font-black leading-none",
-                            trafficLightPillBadgeClass(pill.ri),
-                          )}
-                        >
-                          {pill.ri === null
-                            ? "No RI"
-                            : `${formatNumber(pill.ri)}%`}
-                        </span>
-                      </div>
+                      <span className={cn(
+                        "max-w-full rounded-full px-3 py-1 text-sm font-bold",
+                        trafficLightPillBadgeClass(pill.ri),
+                      )}>
+                        {pill.ri === null ? "No RI" : `${formatNumber(pill.ri)}%`}
+                      </span>
                     </div>
                   ))}
                 </div>
 
-                <p className="mt-3 w-full text-center text-sm text-muted-foreground">
-                  Typical values per 100g: Energy{" "}
-                  <span className="font-semibold text-foreground">
-                    {formatNumber(energyKjPer100g)} kJ
-                  </span>
-                  ,{" "}
-                  <span className="font-semibold text-foreground">
-                    {formatNumber(energyKcalPer100g)} kcal
-                  </span>
-                </p>
+                {energyKcalPer100g !== null || energyKjPer100g !== null ? (
+                  <p className="mt-3 flex flex-wrap justify-center gap-x-3 text-sm text-muted-foreground">
+                    Energy per 100 g
+                    {energyKcalPer100g !== null && <span className="font-semibold text-foreground">{formatNumber(energyKcalPer100g)} kcal</span>}
+                    {energyKjPer100g !== null && <span className="font-semibold text-foreground">{formatNumber(energyKjPer100g)} kJ</span>}
+                  </p>
+                ) : null}
               </div>
             </CardContent>
           ) : (
