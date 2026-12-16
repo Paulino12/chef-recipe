@@ -2,9 +2,9 @@ import "server-only";
 
 import { getSanityWriteClients } from "@/lib/sanity/serverClient";
 import { type Recipe } from "@/lib/recipes";
-import { estimateRecipeNutrition } from "@/lib/recipeNutrition";
+import { getRecipeNutritionWorkflow } from "@/lib/recipeNutrition";
 
-import { listNutritionCatalogEntries } from "./nutritionCatalog";
+import { getRecipeNutritionEstimate } from "./nutritionEstimate";
 
 function isProjectHostMismatchError(error: unknown) {
   return (
@@ -68,27 +68,23 @@ async function patchRecipeNutritionDocument(
 
 export async function saveEstimatedRecipeNutrition(options: {
   recipe: Recipe;
+  replaceSavedNutrition?: boolean;
 }) {
   const { recipe } = options;
+  if (process.env.NODE_ENV !== "production") {
+    throw new Error("Nutrition saving is disabled during local development.");
+  }
+  if (getRecipeNutritionWorkflow({ nutrition: recipe.nutrition }).hasAnyNutritionData && options.replaceSavedNutrition !== true) {
+    throw new Error("Explicit confirmation is required to replace saved nutrition.");
+  }
 
   if (recipe.nutritionMeta?.lockedByEditor) {
     throw new Error("Nutrition is locked for manual editing and cannot be overwritten.");
   }
 
-  const catalog = await listNutritionCatalogEntries();
-  if (!catalog.length) {
-    throw new Error("Nutrition catalog is not available.");
-  }
-
-  const estimate = estimateRecipeNutrition({
-    ingredients: recipe.ingredients,
-    portions: recipe.portions,
-    portionNetWeightG: recipe.portionNetWeightG ?? recipe.nutrition?.portionNetWeightG ?? null,
-    catalog,
-  });
-
-  if (estimate.status === "unavailable" || estimate.matchedIngredientCount === 0) {
-    throw new Error("Nutrition estimate could not be generated for this recipe.");
+  const estimate = await getRecipeNutritionEstimate(recipe);
+  if (estimate.status !== "ready") {
+    throw new Error("Resolve all ingredient reviews before saving nutrition. Saved values have not changed.");
   }
 
   const confidence =

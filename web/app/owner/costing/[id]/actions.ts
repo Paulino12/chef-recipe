@@ -197,7 +197,7 @@ export async function saveRecipeNutritionEstimateAction(formData: FormData) {
       throw new Error("Recipe not found.");
     }
 
-    await saveEstimatedRecipeNutrition({ recipe });
+    await saveEstimatedRecipeNutrition({ recipe, replaceSavedNutrition: formData.get("replaceSavedNutrition") === "yes" });
 
     revalidatePath(`/owner/costing/${recipe.id}`);
     revalidatePath(`/recipes/${recipe.id}`);

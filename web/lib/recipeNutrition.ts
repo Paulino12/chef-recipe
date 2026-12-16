@@ -1,3 +1,5 @@
+import { NUTRITION_ALIASES } from "./nutritionAliases";
+
 export type NutritionWorkflowStatus =
   | "missing"
   | "estimated"
@@ -29,6 +31,8 @@ export type RecipeNutritionMeta = {
 };
 
 export type NutritionCatalogEntry = {
+  sourceUrl?: string;
+  estimateNote?: string;
   foodCode: string;
   item: string;
   searchableText: string;
@@ -103,7 +107,11 @@ export type RecipeNutritionEstimateLine = {
   matchedItem: string | null;
   foodCode: string | null;
   score: number;
+  explanation?: string;
+  sourceUrl?: string;
+  contribution?: NormalizedRecipeNutrition["perServing"];
   status:
+    | "sub_recipe_review"
     | "matched"
     | "unmatched"
     | "missing_qty"
@@ -206,6 +214,10 @@ function normalizeNutritionUnit(value: string | null | undefined) {
     case "LITER":
     case "LITERS":
       return "L";
+    case "PTN":
+    case "PORTION":
+    case "PORTIONS":
+      return "PTN";
     case "EA":
     case "EACH":
     case "UNIT":
@@ -298,10 +310,13 @@ function normalizeSearchText(value: unknown) {
     .toLowerCase()
     .replace(/[0-9]+(?:\.[0-9]+)?/g, " ")
     .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
     .trim();
 }
 
 function singularizeToken(token: string) {
+  if (token === "tomatoes") return "tomato";
+  if (token === "potatoes") return "potato";
   return token.endsWith("s") && token.length > 3 ? token.slice(0, -1) : token;
 }
 
@@ -319,17 +334,20 @@ function roundNumber(value: number | null, fractionDigits = 4) {
 }
 
 function sumNumbers(values: Array<number | null>) {
-  return roundNumber(
-    values.reduce<number>((sum, value) => sum + (value ?? 0), 0),
-  );
+  if (!values.length || values.every((value) => value === null)) return null;
+  return roundNumber(values.reduce<number>((sum, value) => sum + (value ?? 0), 0));
 }
 
 function tokensRoughlyMatch(left: string, right: string) {
-  return (
-    left === right ||
-    left.startsWith(right) ||
-    right.startsWith(left)
-  );
+  return left === right;
+}
+
+/** A bare trailing weight denotes the total for this ingredient line, never a pack size. */
+function explicitLineWeight(text: string) {
+  const match = text.match(/\(\s*(\d+(?:\.\d+)?)\s*(kg|g)\s*\)\s*$/i);
+  if (!match) return null;
+  const weight = Number(match[1]) * (match[2].toLowerCase() === "kg" ? 1000 : 1);
+  return weight > 0 ? weight : null;
 }
 
 const LOW_SIGNAL_TOKENS = new Set([
@@ -400,7 +418,11 @@ function scoreNutritionCatalogMatch(
     itemTokens.some((itemToken) => tokensRoughlyMatch(queryToken, itemToken)),
   );
   const coverage = matchedTokens.length / queryTokens.length;
-  if (coverage < 0.5) return 0;
+  if (coverage < 0.75) return 0;
+  // The catalog's primary food (before the comma) must be represented in the query.
+  // This prevents a garnish or incidental ingredient from identifying a whole dish.
+  const primaryTokens = normalizeSearchTokens(entry.item.split(",")[0]);
+  if (!primaryTokens.some((token) => queryTokens.includes(token))) return 0;
 
   let score = coverage * 100;
   const headToken = queryTokens[queryTokens.length - 1] ?? "";
@@ -463,7 +485,13 @@ function findBestNutritionCatalogMatch(
   catalog: NutritionCatalogEntry[],
   query: string,
 ) {
+  query = query.replace(/\(\s*\d+(?:\.\d+)?\s*(?:kg|g)\s*\)\s*$/i, "").trim();
   if (!normalizeSearchText(query)) return null;
+  const alias = NUTRITION_ALIASES[normalizeSearchTokens(query).join(" ")];
+  if (alias) {
+    const entry = catalog.find((candidate) => candidate.foodCode === alias);
+    return entry ? { entry, score: 330 } : null;
+  }
 
   let best: { entry: NutritionCatalogEntry; score: number } | null = null;
   for (const entry of catalog) {
@@ -483,7 +511,7 @@ function resolveNutritionAmountG(
   ingredientText: string,
 ) {
   const normalizedQty = asNumber(qty);
-  if (normalizedQty === null) return null;
+  if (normalizedQty === null || normalizedQty <= 0) return null;
 
   switch (normalizeNutritionUnit(asString(unit))) {
     case "G":
@@ -499,6 +527,8 @@ function resolveNutritionAmountG(
     case "TBSP":
       return roundNumber(normalizedQty * 15);
     case "EA":
+      const explicitWeight = explicitLineWeight(ingredientText);
+      if (explicitWeight !== null) return explicitWeight;
       if (servingSizeG) return roundNumber(normalizedQty * servingSizeG);
       if (normalizeSearchText(ingredientText).includes("egg")) {
         const normalizedText = normalizeSearchText(ingredientText);
@@ -764,23 +794,96 @@ export function getRecipeNutritionWorkflow(options: {
   };
 }
 
+export type NutritionIngredient = {
+  text?: string | null;
+  qty?: number | null;
+  unit?: string | null;
+  item?: string | null;
+  subRecipe?: { id?: string; _ref?: string; title?: string } | null;
+};
+
+export type NutritionRecipe = {
+  id: string;
+  title?: string;
+  ingredients?: NutritionIngredient[] | null;
+  portions?: number | null;
+  portionNetWeightG?: number | null;
+  nutrition?: RecipeNutritionValue | null;
+};
+
+function scaleNutritionValue(value: number | null, factor: number) {
+  return value === null ? null : roundNumber(value * factor);
+}
+
+function resolveSubRecipeLine({ text, qty, unit, subRecipeId, options }: {
+  text: string;
+  qty: number;
+  unit: string | null;
+  subRecipeId: string;
+  options: Parameters<typeof estimateRecipeNutrition>[0];
+}): RecipeNutritionEstimateLine {
+  const recipe = options.subRecipes?.get(subRecipeId);
+  const base = { text, qty, unit, amountG: null, matchedItem: recipe?.title ?? null,
+    foodCode: null, score: 0, status: "sub_recipe_review" as const };
+  if (!recipe) return { ...base, explanation: "Linked recipe is missing or unavailable; no catalog substitute used." };
+  const ancestors = [...(options.ancestors ?? []), ...(options.recipeId ? [options.recipeId] : [])];
+  if (ancestors.includes(subRecipeId) || ancestors.length >= 12) {
+    return { ...base, explanation: "Circular or excessively deep sub-recipe link; review required." };
+  }
+  const saved = normalizeRecipeNutrition(recipe.nutrition);
+  let perServing = saved.perServing;
+  const weight = recipe.portionNetWeightG || saved.portionNetWeightG;
+  const hasSaved = [...Object.values(saved.perServing), ...Object.values(saved.per100g)].some((v) => v !== null);
+  let source = "saved nutrition";
+  if (!hasSaved) {
+    const estimate = options.subRecipeEstimates?.get(subRecipeId) ?? estimateRecipeNutrition({
+      ingredients: recipe.ingredients, portions: recipe.portions, portionNetWeightG: weight,
+      catalog: options.catalog, subRecipes: options.subRecipes, recipeId: subRecipeId, ancestors,
+      subRecipeEstimates: options.subRecipeEstimates,
+    });
+    options.subRecipeEstimates?.set(subRecipeId, estimate);
+    if (estimate.status !== "ready" || !recipe.portions || recipe.portions <= 0) {
+      return { ...base, explanation: "Linked recipe has no saved nutrition and its ingredient estimate is incomplete." };
+    }
+    perServing = estimate.perServing;
+    source = "ingredient estimate (not saved)";
+  }
+  // EA alone is not a portion. Only an explicit total weight makes EA convertible.
+  const amountG = unit === "PTN"
+    ? weight && weight > 0 ? qty * weight : null
+    : resolveNutritionAmountG(qty, unit, null, text);
+  const portionFactor = unit === "PTN" ? qty : amountG !== null && weight && weight > 0 ? amountG / weight : null;
+  const contribution = Object.fromEntries(Object.entries(perServing).map(([key, value]) => {
+    const per100 = hasSaved && (key === "energyKcal" || key === "energyKj") ? saved.per100g[key] : null;
+    return [key, amountG !== null && per100 !== null
+      ? scaleNutritionValue(per100, amountG / 100)
+      : portionFactor !== null ? scaleNutritionValue(value, portionFactor) : null];
+  })) as NormalizedRecipeNutrition["perServing"];
+  if (Object.values(contribution).every((value) => value === null)) {
+    return { ...base, explanation: "Linked recipe needs nutrition and a portion weight to convert this quantity." };
+  }
+  const incomplete = Object.values(contribution).some((value) => value === null);
+  return { ...base, status: "matched", amountG, contribution,
+    explanation: `Linked recipe: ${source}.${incomplete ? " Some nutrient values are missing; affected totals include only available values." : ""}` };
+}
+
 export function estimateRecipeNutrition(options: {
-  ingredients: Array<{
-    text?: string | null;
-    qty?: number | null;
-    unit?: string | null;
-    item?: string | null;
-  }> | null | undefined;
+  ingredients: NutritionIngredient[] | null | undefined;
+  recipeId?: string;
+  subRecipes?: ReadonlyMap<string, NutritionRecipe>;
+  ancestors?: string[];
+  subRecipeEstimates?: Map<string, RecipeNutritionEstimate>;
   portions: number | null | undefined;
   portionNetWeightG?: number | null;
   catalog: NutritionCatalogEntry[];
 }): RecipeNutritionEstimate {
+  options = { ...options, subRecipeEstimates: options.subRecipeEstimates ?? new Map() };
   const ingredients = Array.isArray(options.ingredients) ? options.ingredients : [];
   const totalIngredientCount = ingredients.filter((ingredient) =>
     Boolean(getIngredientDisplayText(ingredient)),
   ).length;
 
-  const lines = ingredients.map((ingredient) => {
+  const lines: RecipeNutritionEstimateLine[] = ingredients.map((ingredient) => {
     const text = getIngredientDisplayText(ingredient);
     const parsedMeasurement = parseIngredientMeasurement(text);
     const qty = asNumber(ingredient.qty) ?? parsedMeasurement.qty;
@@ -800,7 +903,7 @@ export function estimateRecipeNutrition(options: {
       };
     }
 
-    if (qty === null) {
+    if (qty === null || qty <= 0) {
       return {
         text,
         qty,
@@ -811,6 +914,11 @@ export function estimateRecipeNutrition(options: {
         score: 0,
         status: "missing_qty" as const,
       };
+    }
+
+    const subRecipeId = ingredient.subRecipe?.id || ingredient.subRecipe?._ref;
+    if (subRecipeId) {
+      return resolveSubRecipeLine({ text, qty, unit, subRecipeId, options });
     }
 
     const match = findBestNutritionCatalogMatch(options.catalog, matchText);
@@ -855,11 +963,19 @@ export function estimateRecipeNutrition(options: {
       foodCode: match.entry.foodCode,
       score: match.score,
       status: "matched" as const,
+      sourceUrl: match.entry.sourceUrl,
+      explanation: [
+        unit === "EA" && explicitLineWeight(matchText) !== null
+          ? "Using the parenthesised total weight for this line."
+          : null,
+        match.entry.estimateNote,
+      ].filter(Boolean).join(" ") || undefined,
     };
   });
 
   const matchedLines = lines
     .map((line) => {
+      if (line.status === "matched" && line.contribution) return line.contribution;
       if (line.status !== "matched" || line.amountG === null || !line.matchedItem) {
         return null;
       }
@@ -894,12 +1010,12 @@ export function estimateRecipeNutrition(options: {
   const perServing =
     normalizedPortions && normalizedPortions > 0
       ? {
-          energyKj: roundNumber((totals.energyKj ?? 0) / normalizedPortions),
-          energyKcal: roundNumber((totals.energyKcal ?? 0) / normalizedPortions),
-          fatG: roundNumber((totals.fatG ?? 0) / normalizedPortions),
-          saturatesG: roundNumber((totals.saturatesG ?? 0) / normalizedPortions),
-          sugarsG: roundNumber((totals.sugarsG ?? 0) / normalizedPortions),
-          saltG: roundNumber((totals.saltG ?? 0) / normalizedPortions),
+          energyKj: scaleNutritionValue(totals.energyKj, 1 / normalizedPortions),
+          energyKcal: scaleNutritionValue(totals.energyKcal, 1 / normalizedPortions),
+          fatG: scaleNutritionValue(totals.fatG, 1 / normalizedPortions),
+          saturatesG: scaleNutritionValue(totals.saturatesG, 1 / normalizedPortions),
+          sugarsG: scaleNutritionValue(totals.sugarsG, 1 / normalizedPortions),
+          saltG: scaleNutritionValue(totals.saltG, 1 / normalizedPortions),
         }
       : {
           energyKj: null,
@@ -917,8 +1033,8 @@ export function estimateRecipeNutrition(options: {
   const per100g =
     totalYieldG && totalYieldG > 0
       ? {
-          energyKj: roundNumber(((totals.energyKj ?? 0) / totalYieldG) * 100),
-          energyKcal: roundNumber(((totals.energyKcal ?? 0) / totalYieldG) * 100),
+          energyKj: scaleNutritionValue(totals.energyKj, 100 / totalYieldG),
+          energyKcal: scaleNutritionValue(totals.energyKcal, 100 / totalYieldG),
         }
       : {
           energyKj: null,
@@ -930,6 +1046,9 @@ export function estimateRecipeNutrition(options: {
     .filter((line) => line.status !== "matched" && line.text)
     .map((line) => line.text);
   const notes: string[] = [];
+  if (matchedLines.some((line) => line && Object.values(line).some((value) => value === null))) {
+    notes.push("Some source nutrient values are missing. Totals include only available values; missing values are not confirmed zeros.");
+  }
   if (lines.some((line) => line.unit === "ML" || line.unit === "L")) {
     notes.push("Liquid quantities are currently treated as 1ml = 1g for estimation.");
   }

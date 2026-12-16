@@ -14,7 +14,6 @@ import { MotionReveal } from "@/components/motion/reveal";
 import { listIngredientCatalogEntries } from "@/lib/api/costingCatalog";
 import {
   getNutritionCatalogStatus,
-  listNutritionCatalogEntries,
 } from "@/lib/api/nutritionCatalog";
 import { getRecipeCosting, listCostedRecipesSearch } from "@/lib/api/recipeCostings";
 import { getServerAccessSession } from "@/lib/api/serverSession";
@@ -39,6 +38,7 @@ import {
   estimateRecipeNutrition,
   getRecipeNutritionWorkflow,
 } from "@/lib/recipeNutrition";
+import { getRecipeNutritionEstimate } from "@/lib/api/nutritionEstimate";
 import { pickFirstQueryParam } from "@/lib/searchParams";
 import { cn } from "@/lib/utils";
 
@@ -282,14 +282,7 @@ export default async function OwnerRecipeCostingPage({
   }
 
   try {
-    const nutritionCatalog = await listNutritionCatalogEntries();
-    nutritionEstimate = estimateRecipeNutrition({
-      ingredients: recipe.ingredients,
-      portions: recipe.portions,
-      portionNetWeightG:
-        recipe.portionNetWeightG ?? recipe.nutrition?.portionNetWeightG ?? null,
-      catalog: nutritionCatalog,
-    });
+    nutritionEstimate = await getRecipeNutritionEstimate(recipe);
   } catch (error) {
     nutritionEstimateError =
       error instanceof Error ? error.message : "Nutrition estimate is unavailable.";
@@ -410,7 +403,7 @@ export default async function OwnerRecipeCostingPage({
                   <DismissibleNotice variant="error">
                     {nutritionEstimateError}
                   </DismissibleNotice>
-                ) : nutritionEstimate && nutritionEstimate.status !== "unavailable" ? (
+                ) : nutritionEstimate ? (
                   <div className="rounded-lg border border-sky-300 bg-sky-50 p-4 text-sky-950">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge
@@ -493,6 +486,26 @@ export default async function OwnerRecipeCostingPage({
                       </p>
                     ) : null}
 
+                    <details className="mt-4 text-sm text-sky-900">
+                      <summary className="cursor-pointer font-medium">Ingredient matches and weights</summary>
+                      <ul className="mt-2 space-y-3">
+                        {nutritionEstimate.lines.filter((line) => line.text).map((line, index) => (
+                          <li key={index}>
+                            <p className="font-medium">{line.text}</p>
+                            <p>{line.status === "matched" ? line.matchedItem : "Needs review"}
+                              {line.amountG !== null ? ` ? ${formatNutritionNumber(line.amountG)}g total` : ""}
+                            </p>
+                            <p>{line.explanation || (line.status === "missing_qty"
+                              ? "A positive quantity is required."
+                              : line.status === "unsupported_unit"
+                                ? "Weight is missing. For EA, add the total weight in parentheses, e.g. (850G)."
+                                : line.status === "unmatched" ? "No confident nutrition catalog match." : "Catalog estimate.")}</p>
+                            {line.sourceUrl ? <a className="underline" href={line.sourceUrl} target="_blank" rel="noreferrer">Nutrition source</a> : null}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+
                     {nutritionEstimate.notes.length > 0 ? (
                       <ul className="mt-3 space-y-1 text-sm text-sky-900">
                         {nutritionEstimate.notes.map((note) => (
@@ -516,12 +529,22 @@ export default async function OwnerRecipeCostingPage({
                     <form action={saveRecipeNutritionEstimateAction}>
                       <input type="hidden" name="recipeId" value={recipe.id} />
                       <input type="hidden" name="returnTo" value={backToRecipeHref} />
-                      <FormSubmitButton pendingText="Saving nutrition">
+                      {nutritionWorkflow.hasAnyNutritionData ? (
+                        <label className="mb-3 flex items-start gap-2 text-sm">
+                          <input type="checkbox" name="replaceSavedNutrition" value="yes" required />
+                          I choose to replace this recipe&apos;s saved nutrition with this estimate.
+                        </label>
+                      ) : null}
+                      <FormSubmitButton disabled={process.env.NODE_ENV !== "production" || nutritionEstimate.status !== "ready"} pendingText="Saving nutrition">
                         Save nutrition estimate
                       </FormSubmitButton>
                     </form>
                     <p className="text-xs text-muted-foreground">
-                      This saves the current estimate into the recipe&apos;s Sanity nutrition fields.
+                      {process.env.NODE_ENV !== "production"
+                        ? "Local preview only. Saving nutrition is disabled during development; saved production values remain unchanged."
+                        : nutritionEstimate.status !== "ready"
+                          ? "Resolve the outstanding ingredient reviews before saving. Saved nutrition is unchanged."
+                          : "Only this explicit save replaces nutrition. Viewing or recalculating never changes saved values."}
                     </p>
                   </div>
                 ) : null}

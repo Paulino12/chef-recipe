@@ -2,6 +2,7 @@ import "server-only";
 
 import { readFile, access } from "node:fs/promises";
 import path from "node:path";
+import supplements from "@/data/nutrition_supplements.json";
 
 import { type NutritionCatalogEntry } from "@/lib/recipeNutrition";
 
@@ -36,6 +37,8 @@ let nutritionCatalogStatusPromise: Promise<NutritionCatalogStatus> | null = null
 let nutritionCatalogEntriesPromise: Promise<NutritionCatalogEntry[]> | null = null;
 
 type RawNutritionCatalogEntry = {
+  source_url?: unknown;
+  estimate_note?: unknown;
   food_code?: unknown;
   food_name?: unknown;
   description?: unknown;
@@ -79,6 +82,8 @@ function normalizeEntry(value: unknown): NutritionCatalogEntry | null {
   const group = normalizeText(raw.group);
 
   return {
+    sourceUrl: normalizeText(raw.source_url) || undefined,
+    estimateNote: normalizeText(raw.estimate_note) || undefined,
     foodCode: normalizeText(raw.food_code),
     item,
     searchableText: [item, description, group].filter(Boolean).join(" "),
@@ -118,7 +123,7 @@ async function loadNutritionCatalogEntries() {
     throw new Error("Nutrition catalog is missing or malformed.");
   }
 
-  return parsed
+  return [...parsed, ...supplements]
     .map((entry) => normalizeEntry(entry))
     .filter((entry): entry is NutritionCatalogEntry => Boolean(entry));
 }

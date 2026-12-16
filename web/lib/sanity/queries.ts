@@ -42,13 +42,13 @@ export const RECIPE_BY_ID_QUERY = `
       qty,
       unit,
       item,
-      "subRecipe": subRecipe->{
+      "subRecipe": coalesce(subRecipe->{
         "id": _id,
         pluNumber,
         "collection": coalesce(collection, "Dining"),
         title,
         visibility
-      }
+      }, subRecipe{"id": _ref})
     },
     method,
     allergens,

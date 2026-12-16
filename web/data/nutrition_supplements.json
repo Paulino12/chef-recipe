@@ -1,0 +1,18 @@
+[
+  {
+    "food_code": "supplement-brioche-bun",
+    "food_name": "Brioche burger bun",
+    "description": "Generic estimate using Warburtons Brioche Burger Buns; actual supplier not specified. Weight must be supplied by the recipe.",
+    "group": "Bread",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 1313,
+    "energy_kcal_per_100g": 311,
+    "fat_g_per_100g": 7.1,
+    "saturates_g_per_100g": 1.7,
+    "sugars_g_per_100g": 8.7,
+    "salt_g_per_100g": 1.04,
+    "source_url": "https://www.warburtons.co.uk/products/rolls/white/4-brioche-burger-buns/",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Generic brioche estimate based on Warburtons; check against your supplier's specification."
+  }
+]
