@@ -62,5 +62,53 @@
     "source_url": "https://www.tesco.com/shop/en-GB/products/290921181",
     "reviewed_at": "2026-12-16",
     "estimate_note": "Generic estimate based on Tesco British Unsalted Butter."
+  },
+  {
+    "food_code": "supplement-chicken-breast",
+    "food_name": "Chicken breast fillet, skinless, raw",
+    "description": "Tesco Finest corn-fed chicken breast fillets",
+    "group": "Poultry",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 444,
+    "energy_kcal_per_100g": 105,
+    "fat_g_per_100g": 0.6,
+    "saturates_g_per_100g": 0.2,
+    "sugars_g_per_100g": 0.8,
+    "salt_g_per_100g": 0.1,
+    "source_url": "https://www.tesco.com/shop/en-GB/products/278338843",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Estimate based on Tesco Finest corn-fed chicken breast fillets. Check against your product label."
+  },
+  {
+    "food_code": "supplement-panko",
+    "food_name": "Panko breadcrumbs, Japanese style",
+    "description": "Yutaka Panko Breadcrumbs",
+    "group": "Bread",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 1534,
+    "energy_kcal_per_100g": 362,
+    "fat_g_per_100g": 1.7,
+    "saturates_g_per_100g": 0.4,
+    "sugars_g_per_100g": 3.8,
+    "salt_g_per_100g": 0.77,
+    "source_url": "https://www.tesco.com/shop/en-GB/products/277585804",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Estimate based on Yutaka Panko Breadcrumbs. Check against your product label."
+  },
+  {
+    "food_code": "supplement-breadcrumbs",
+    "food_name": "Golden breadcrumbs, dried",
+    "description": "Tesco Golden Breadcrumbs",
+    "group": "Bread",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 1487,
+    "energy_kcal_per_100g": 351,
+    "fat_g_per_100g": 1.2,
+    "saturates_g_per_100g": 0.3,
+    "sugars_g_per_100g": 4.9,
+    "salt_g_per_100g": 0.87,
+    "source_url": "https://www.tesco.com/shop/en-GB/products/278834077",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Estimate based on Tesco Golden Breadcrumbs. Check against your product label."
   }
 ]

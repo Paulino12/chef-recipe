@@ -10,7 +10,13 @@ import {
   getRecipeCosting,
   saveRecipeCosting,
 } from "@/lib/api/recipeCostings";
-import { getRecipeById } from "@/lib/recipes";
+import { sanity } from "@/lib/sanity/client";
+import { RECIPE_BY_ID_QUERY } from "@/lib/sanity/queries";
+import { getRecipeById, type Recipe } from "@/lib/recipes";
+import { getRecipeNutritionEstimate } from "@/lib/api/nutritionEstimate";
+import { listNutritionCatalogEntries } from "@/lib/api/nutritionCatalog";
+import { writeNutritionChoice } from "@/lib/api/nutritionChoices";
+import { choiceKey, nutritionProduct, type NutritionChoice } from "@/lib/recipeNutrition";
 import {
   mergeRecipeCostLinesFromSource,
   RECIPE_COSTING_CURRENCY,
@@ -178,6 +184,50 @@ export async function deleteRecipeCostingAction(formData: FormData) {
   }
 }
 
+async function requireNutritionOwner() {
+  const session = await getServerAccessSession();
+  if (!session || session.user.role !== "owner") throw new Error("Owner access required.");
+}
+
+export async function nutritionSearchOptions() {
+  await requireNutritionOwner();
+  return (await listNutritionCatalogEntries()).map(({ foodCode, item }) => ({ foodCode, item }));
+}
+
+export async function reviewNutritionMatch(input: {
+  recipeId: string;
+  index: number;
+  text: string;
+  scope: "recipe" | "shared";
+  choice: NutritionChoice | null;
+  apply: boolean;
+}) {
+  await requireNutritionOwner();
+  if (!["recipe", "shared"].includes(input.scope) || !Number.isInteger(input.index)) throw new Error("Invalid selection.");
+  const recipe = await sanity.withConfig({ useCdn: false }).fetch<Recipe | null>(RECIPE_BY_ID_QUERY, { id: input.recipeId });
+  const ingredient = recipe?.ingredients?.[input.index];
+  if (!recipe || !ingredient || ingredient.subRecipe?.id ||
+      (ingredient.text?.trim() || ingredient.item?.trim()) !== input.text) {
+    throw new Error("Ingredient changed. Reload the recipe.");
+  }
+  const product = nutritionProduct(ingredient);
+  if (!product) throw new Error("Missing product name.");
+  const catalog = await listNutritionCatalogEntries();
+  const entry = catalog.find(e => e.foodCode === input.choice?.foodCode && e.item === input.choice?.item);
+  if (input.choice !== null && !entry) throw new Error("Unknown catalog food.");
+  const choice = entry ? { foodCode: entry.foodCode, item: entry.item } : null;
+  const key = choiceKey(product, input.scope === "recipe" ? recipe.id : undefined);
+  const estimate = await getRecipeNutritionEstimate(recipe, { key, choice });
+  if (input.scope === "shared" && estimate.lines[input.index]?.approval === "recipe") {
+    throw new Error("Remove the recipe override first.");
+  }
+  if (input.apply === true) {
+    await writeNutritionChoice(key, choice);
+    revalidatePath("/owner/costing/[id]", "page");
+  }
+  return estimate;
+}
+
 export async function saveRecipeNutritionEstimateAction(formData: FormData) {
   const session = await getServerAccessSession();
   if (!session) redirect("/signin?next=%2Fowner");
@@ -192,12 +242,16 @@ export async function saveRecipeNutritionEstimateAction(formData: FormData) {
       throw new Error("Missing recipe id.");
     }
 
-    const recipe = await getRecipeById(recipeId);
+    const recipe = await sanity.withConfig({ useCdn: false }).fetch<Recipe | null>(RECIPE_BY_ID_QUERY, { id: recipeId });
     if (!recipe) {
       throw new Error("Recipe not found.");
     }
 
-    await saveEstimatedRecipeNutrition({ recipe, replaceSavedNutrition: formData.get("replaceSavedNutrition") === "yes" });
+    await saveEstimatedRecipeNutrition({
+      recipe,
+      replaceSavedNutrition: formData.get("replaceSavedNutrition") === "yes",
+      reviewedEstimate: String(formData.get("reviewedEstimate") ?? ""),
+    });
 
     revalidatePath(`/owner/costing/${recipe.id}`);
     revalidatePath(`/recipes/${recipe.id}`);

@@ -75,6 +75,10 @@ export function findNutritionCatalogMatch(catalog: NutritionCatalogEntry[], quer
   } else if (fallback && defaultEntry) {
     result = { entry: defaultEntry, score: 200, explanation: fallback[1], assumption: fallback[1] };
   } else if (!aliasCode) {
+    // A fillet does not tell us the cut, skin or cooking state. Never pick a
+    // prepared chicken dish just because it shares these words.
+    if (/\bchicken\b/.test(name) && /\b(breast|fillet)\b/.test(name) &&
+        !/\b(grilled|baked|casseroled|fried)\b/.test(name)) return null;
     const tokens = [...new Set(name.split(" "))];
     // Intersect the rarest token's candidates with all other words, rather than scan every food.
     const candidates = tokens.map((token) => index.byToken.get(token) ?? []).sort((a, b) => a.length - b.length)[0] ?? [];
@@ -103,4 +107,28 @@ export function findNutritionCatalogMatch(catalog: NutritionCatalogEntry[], quer
   if (index.matches.size >= 10000) index.matches.clear();
   index.matches.set(name, result);
   return result;
+}
+
+// Suggestions are only shown for review. Never use them to calculate a total.
+export function suggestNutritionFood(catalog: NutritionCatalogEntry[], product: string) {
+  const index = getIndex(catalog);
+  const name = normalizeNutritionFoodName(product.replace(/\bbread[ -]crumbs?\b/g, "breadcrumbs"));
+  const tokens = new Set(name.split(" "));
+  let code: string | undefined;
+  if (tokens.has("chicken") && (tokens.has("breast") || tokens.has("fillet")) &&
+      !/\b(thigh|breaded|battered|coated|vegan|cooked|grilled|fried|roasted|smoked|sauce|pie|baked|plant|with skin)\b/.test(name)) {
+    code = "supplement-chicken-breast";
+  } else if (tokens.has("panko") || tokens.has("breadcrumb")) {
+    if (/\b(chicken|fish|prawn|coated|gluten free|fresh)\b/.test(name)) return;
+    code = tokens.has("panko") ? "supplement-panko" : "supplement-breadcrumbs";
+  }
+  const entry = code && index.byCode.get(code);
+  if (entry) return { foodCode: entry.foodCode, item: entry.item };
+
+  // Strip ordering references only for suggestions, never for saved identities.
+  const simplified = product.replace(/\b(?:sku|code|ref|product code)\s*[:#-]?\s*[a-z0-9-]*\d[a-z0-9-]*\b|\b\d{4,}\b/gi, " ").trim();
+  if (simplified && simplified !== product) {
+    const result = findNutritionCatalogMatch(catalog, simplified);
+    if (result) return { foodCode: result.entry.foodCode, item: result.entry.item };
+  }
 }

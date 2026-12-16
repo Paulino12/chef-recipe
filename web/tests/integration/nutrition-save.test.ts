@@ -39,6 +39,14 @@ describe("saved nutrition protection", () => {
     await expect(saveEstimatedRecipeNutrition({ recipe, replaceSavedNutrition: true })).rejects.toThrow("Resolve all ingredient reviews");
     expect(mocks.clients).not.toHaveBeenCalled();
   });
+  it("rejects a stale preview when a match or recipe has changed", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    mocks.estimate.mockResolvedValue({ status: "ready", perServing: { energyKcal: 800 } });
+    await expect(saveEstimatedRecipeNutrition({
+      recipe, replaceSavedNutrition: true, reviewedEstimate: JSON.stringify({ status: "ready", perServing: { energyKcal: 700 } }),
+    })).rejects.toThrow("estimate changed");
+    expect(mocks.clients).not.toHaveBeenCalled();
+  });
   it("only writes following an explicit production save", async () => {
     vi.stubEnv("NODE_ENV", "production");
     const metrics = { energyKcal: 200, energyKj: 840, fatG: 5, saturatesG: 1, sugarsG: 2, saltG: 0.5 };

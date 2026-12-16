@@ -1,5 +1,12 @@
 /** Reviewed ingredient aliases, independent of any recipe. Values are catalog food codes. */
 export const NUTRITION_ALIASES: Record<string, string> = {
+  "panko breadcrumbs": "supplement-panko",
+  "panko bread crumbs": "supplement-panko",
+  "japanese panko breadcrumbs": "supplement-panko",
+  "yutaka panko breadcrumbs": "supplement-panko",
+  "golden breadcrumbs": "supplement-breadcrumbs",
+  "raw skinless chicken breast": "supplement-chicken-breast",
+  "raw skinless chicken breast fillet": "supplement-chicken-breast",
   "beef tomato": "13-517",
   "tomato beef": "13-517",
   "beefsteak tomato": "13-517",

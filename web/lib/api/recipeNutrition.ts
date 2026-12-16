@@ -69,6 +69,7 @@ async function patchRecipeNutritionDocument(
 export async function saveEstimatedRecipeNutrition(options: {
   recipe: Recipe;
   replaceSavedNutrition?: boolean;
+  reviewedEstimate?: string;
 }) {
   const { recipe } = options;
   if (process.env.NODE_ENV !== "production") {
@@ -85,6 +86,10 @@ export async function saveEstimatedRecipeNutrition(options: {
   const estimate = await getRecipeNutritionEstimate(recipe);
   if (estimate.status !== "ready") {
     throw new Error("Resolve all ingredient reviews before saving nutrition. Saved values have not changed.");
+  }
+
+  if (options.reviewedEstimate !== undefined && options.reviewedEstimate !== JSON.stringify(estimate)) {
+    throw new Error("The estimate changed. Review the new values before saving nutrition.");
   }
 
   const confidence =

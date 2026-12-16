@@ -1,4 +1,4 @@
-import { findNutritionCatalogMatch } from "./nutritionMatching";
+import { findNutritionCatalogMatch, suggestNutritionFood } from "./nutritionMatching";
 
 export type NutritionWorkflowStatus =
   | "missing"
@@ -107,6 +107,9 @@ export type RecipeNutritionEstimateLine = {
   matchedItem: string | null;
   foodCode: string | null;
   score: number;
+  approval?: "recipe" | "shared";
+  linked?: boolean;
+  suggestion?: { foodCode: string; item: string };
   explanation?: string;
   sourceUrl?: string;
   contribution?: NormalizedRecipeNutrition["perServing"];
@@ -296,6 +299,21 @@ function parseIngredientMeasurement(text: string) {
     unit: null,
     label: trimmed,
   };
+}
+
+// Keep supplier names, pack sizes, punctuation and product codes in the identity.
+// Only the recipe measurement and an explicit EA total are independent of the product.
+export function nutritionProduct(ingredient: NutritionIngredient) {
+  const parsed = parseIngredientMeasurement(getIngredientDisplayText(ingredient));
+  const unit = normalizeNutritionUnit(ingredient.unit) || parsed.unit;
+  const name = unit === "EA" ? parsed.label.replace(/\(\s*\d+(?:\.\d+)?\s*(?:kg|g)\s*\)\s*$/i, "") : parsed.label;
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export type NutritionChoice = { foodCode: string; item: string };
+export type NutritionChoices = Map<string, NutritionChoice>;
+export function choiceKey(product: string, recipeId?: string) {
+  return JSON.stringify([recipeId ?? null, product]);
 }
 
 function countPresent(values: Array<number | null>) {
@@ -673,7 +691,7 @@ function resolveSubRecipeLine({ text, qty, unit, subRecipeId, options }: {
     const estimate = options.subRecipeEstimates?.get(subRecipeId) ?? estimateRecipeNutrition({
       ingredients: recipe.ingredients, portions: recipe.portions, portionNetWeightG: weight,
       catalog: options.catalog, subRecipes: options.subRecipes, recipeId: subRecipeId, ancestors,
-      subRecipeEstimates: options.subRecipeEstimates,
+      subRecipeEstimates: options.subRecipeEstimates, choices: options.choices,
     });
     options.subRecipeEstimates?.set(subRecipeId, estimate);
     if (estimate.status !== "ready" || !recipe.portions || recipe.portions <= 0) {
@@ -712,6 +730,7 @@ export function estimateRecipeNutrition(options: {
   recipeId?: string;
   subRecipes?: ReadonlyMap<string, NutritionRecipe>;
   ancestors?: string[];
+  choices?: NutritionChoices;
   subRecipeEstimates?: Map<string, RecipeNutritionEstimate>;
   portions: number | null | undefined;
   portionNetWeightG?: number | null;
@@ -758,10 +777,17 @@ export function estimateRecipeNutrition(options: {
 
     const subRecipeId = ingredient.subRecipe?.id || ingredient.subRecipe?._ref;
     if (subRecipeId) {
-      return resolveSubRecipeLine({ text, qty, unit, subRecipeId, options });
+      return { ...resolveSubRecipeLine({ text, qty, unit, subRecipeId, options }), linked: true };
     }
 
-    const match = findNutritionCatalogMatch(options.catalog, matchText);
+    const product = nutritionProduct(ingredient);
+    const local = options.recipeId && options.choices?.get(choiceKey(product, options.recipeId));
+    const choice = local || options.choices?.get(choiceKey(product));
+    const approval = choice ? (local ? "recipe" : "shared") : undefined;
+    const selected = choice && options.catalog.find(e => e.foodCode === choice.foodCode && e.item === choice.item);
+    const match = choice
+      ? selected ? { entry: selected, score: 330, explanation: "Owner-approved match.", assumption: undefined } : null
+      : findNutritionCatalogMatch(options.catalog, matchText);
     const amountG = resolveNutritionAmountG(
       qty,
       unit,
@@ -770,6 +796,9 @@ export function estimateRecipeNutrition(options: {
     );
     if (!match) {
       return {
+        approval,
+        suggestion: suggestNutritionFood(options.catalog, product),
+        explanation: choice ? "Previously chosen food is no longer available. Choose a replacement." : undefined,
         text,
         qty,
         unit,
@@ -790,6 +819,7 @@ export function estimateRecipeNutrition(options: {
         matchedItem: match.entry.item,
         foodCode: match.entry.foodCode,
         score: match.score,
+        approval,
         status: "unsupported_unit" as const,
         explanation: unit === "PTN"
           ? `Found ${match.entry.item}. Link the portion to a recipe or enter its weight in grams.`
@@ -806,6 +836,7 @@ export function estimateRecipeNutrition(options: {
       foodCode: match.entry.foodCode,
       score: match.score,
       status: "matched" as const,
+      approval,
       sourceUrl: match.entry.sourceUrl,
       explanation: [
         unit === "EA" && explicitLineWeight(matchText) !== null

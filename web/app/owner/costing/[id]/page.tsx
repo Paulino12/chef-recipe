@@ -1,3 +1,4 @@
+import { NutritionReview } from "./nutrition-review";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -45,7 +46,6 @@ import { cn } from "@/lib/utils";
 import {
   copyRecipeCostingAction,
   deleteRecipeCostingAction,
-  saveRecipeNutritionEstimateAction,
   saveRecipeCostingAction,
 } from "./actions";
 
@@ -65,12 +65,6 @@ function formatUpdatedAt(value: string) {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
-}
-
-function formatNutritionNumber(value: number | null) {
-  if (value === null) return "-";
-  const rounded = Number(value.toFixed(1));
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
 }
 
 function recipeDetailHref(recipeId: string, collection: string) {
@@ -404,149 +398,14 @@ export default async function OwnerRecipeCostingPage({
                     {nutritionEstimateError}
                   </DismissibleNotice>
                 ) : nutritionEstimate ? (
-                  <div className="rounded-lg border border-sky-300 bg-sky-50 p-4 text-sky-950">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge
-                        variant={
-                          nutritionEstimate.status === "ready" ? "success" : "secondary"
-                        }
-                      >
-                        {nutritionEstimate.status === "ready"
-                          ? "Estimate ready"
-                          : "Partial estimate"}
-                      </Badge>
-                      <p className="text-sm">
-                        {nutritionEstimate.matchedIngredientCount}/
-                        {nutritionEstimate.totalIngredientCount} ingredients matched
-                      </p>
-                    </div>
-
-                    <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          kcal / serving
-                        </p>
-                        <p className="mt-3 text-lg font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.perServing.energyKcal)}
-                        </p>
-                      </div>
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          Fat / serving
-                        </p>
-                        <p className="mt-3 text-lg font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.perServing.fatG)} g
-                        </p>
-                      </div>
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          Sugars / serving
-                        </p>
-                        <p className="mt-3 text-lg font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.perServing.sugarsG)} g
-                        </p>
-                      </div>
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          Salt / serving
-                        </p>
-                        <p className="mt-3 text-lg font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.perServing.saltG)} g
-                        </p>
-                      </div>
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          kJ / serving
-                        </p>
-                        <p className="mt-3 text-base font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.perServing.energyKj)}
-                        </p>
-                      </div>
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          kcal / 100g
-                        </p>
-                        <p className="mt-3 text-base font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.per100g.energyKcal)}
-                        </p>
-                      </div>
-                      <div className="flex min-h-24 flex-col justify-between rounded-md border border-sky-200 bg-white/70 p-3">
-                        <p className="text-[11px] uppercase tracking-wide text-sky-700">
-                          Energy RI
-                        </p>
-                        <p className="mt-3 text-base font-semibold tabular-nums">
-                          {formatNutritionNumber(nutritionEstimate.riPercent.energy)}%
-                        </p>
-                      </div>
-                    </div>
-
-                    {nutritionEstimate.unmatchedItems.length > 0 ? (
-                      <p className="mt-4 text-sm text-sky-900">
-                        Still needs review for: {nutritionEstimate.unmatchedItems.join(", ")}
-                      </p>
-                    ) : null}
-
-                    <details className="mt-4 text-sm text-sky-900">
-                      <summary className="cursor-pointer font-medium">Ingredient matches and weights</summary>
-                      <ul className="mt-2 space-y-3">
-                        {nutritionEstimate.lines.filter((line) => line.text).map((line, index) => (
-                          <li key={index}>
-                            <p className="font-medium">{line.text}</p>
-                            <p>{line.status === "matched" ? line.matchedItem : "Needs review"}
-                              {line.amountG !== null ? ` ? ${formatNutritionNumber(line.amountG)}g total` : ""}
-                            </p>
-                            <p>{line.explanation || (line.status === "missing_qty"
-                              ? "A positive quantity is required."
-                              : line.status === "unsupported_unit"
-                                ? "Weight is missing. For EA, add the total weight in parentheses, e.g. (850G)."
-                                : line.status === "unmatched" ? "No confident nutrition catalog match." : "Catalog estimate.")}</p>
-                            {line.sourceUrl ? <a className="underline" href={line.sourceUrl} target="_blank" rel="noreferrer">Nutrition source</a> : null}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-
-                    {nutritionEstimate.notes.length > 0 ? (
-                      <ul className="mt-3 space-y-1 text-sm text-sky-900">
-                        {nutritionEstimate.notes.map((note) => (
-                          <li key={note}>{note}</li>
-                        ))}
-                      </ul>
-                    ) : null}
-                  </div>
-                ) : nutritionCatalogStatus.configured ? (
-                  <DismissibleNotice
-                    variant="neutral"
-                    className="border-dashed bg-background/40"
-                  >
-                    The catalog loaded, but this recipe does not have enough matched weighted
-                    ingredients for an estimate yet.
-                  </DismissibleNotice>
-                ) : null}
-
-                {nutritionEstimate && nutritionEstimate.status !== "unavailable" ? (
-                  <div className="flex flex-wrap items-center gap-3">
-                    <form action={saveRecipeNutritionEstimateAction}>
-                      <input type="hidden" name="recipeId" value={recipe.id} />
-                      <input type="hidden" name="returnTo" value={backToRecipeHref} />
-                      {nutritionWorkflow.hasAnyNutritionData ? (
-                        <label className="mb-3 flex items-start gap-2 text-sm">
-                          <input type="checkbox" name="replaceSavedNutrition" value="yes" required />
-                          I choose to replace this recipe&apos;s saved nutrition with this estimate.
-                        </label>
-                      ) : null}
-                      <FormSubmitButton disabled={process.env.NODE_ENV !== "production" || nutritionEstimate.status !== "ready"} pendingText="Saving nutrition">
-                        Save nutrition estimate
-                      </FormSubmitButton>
-                    </form>
-                    <p className="text-xs text-muted-foreground">
-                      {process.env.NODE_ENV !== "production"
-                        ? "Local preview only. Saving nutrition is disabled during development; saved production values remain unchanged."
-                        : nutritionEstimate.status !== "ready"
-                          ? "Resolve the outstanding ingredient reviews before saving. Saved nutrition is unchanged."
-                          : "Only this explicit save replaces nutrition. Viewing or recalculating never changes saved values."}
-                    </p>
-                  </div>
+                  <NutritionReview
+                    key={recipe.id}
+                    initial={nutritionEstimate}
+                    recipeId={recipe.id}
+                    returnTo={backToRecipeHref}
+                    hasSaved={nutritionWorkflow.hasAnyNutritionData}
+                    locked={nutritionWorkflow.meta.lockedByEditor}
+                  />
                 ) : null}
               </CardContent>
             </Card>
