@@ -14,5 +14,21 @@
     "source_url": "https://www.warburtons.co.uk/products/rolls/white/4-brioche-burger-buns/",
     "reviewed_at": "2026-12-16",
     "estimate_note": "Generic brioche estimate based on Warburtons; check against your supplier's specification."
+  },
+  {
+    "food_code": "supplement-panini",
+    "food_name": "Plain panini bread",
+    "description": "Generic plain white panini estimate using LBP Bakeries Plain Panini 27cm (2103987). Actual supplier not specified; use the recipe weight.",
+    "group": "Bread",
+    "serving_size_g": null,
+    "energy_kj_per_100g": 982,
+    "energy_kcal_per_100g": 232,
+    "fat_g_per_100g": 0.9,
+    "saturates_g_per_100g": 0.2,
+    "sugars_g_per_100g": 0.9,
+    "salt_g_per_100g": 1.4,
+    "source_url": "https://www.lbpbakeries.com/product/panini-white-27-ts/",
+    "reviewed_at": "2026-12-16",
+    "estimate_note": "Generic plain panini estimate based on LBP Bakeries; check against your supplier specification."
   }
 ]

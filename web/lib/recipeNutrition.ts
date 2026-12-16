@@ -1,4 +1,4 @@
-import { NUTRITION_ALIASES } from "./nutritionAliases";
+import { findNutritionCatalogMatch } from "./nutritionMatching";
 
 export type NutritionWorkflowStatus =
   | "missing"
@@ -314,19 +314,6 @@ function normalizeSearchText(value: unknown) {
     .trim();
 }
 
-function singularizeToken(token: string) {
-  if (token === "tomatoes") return "tomato";
-  if (token === "potatoes") return "potato";
-  return token.endsWith("s") && token.length > 3 ? token.slice(0, -1) : token;
-}
-
-function normalizeSearchTokens(value: unknown) {
-  return normalizeSearchText(value)
-    .split(" ")
-    .filter(Boolean)
-    .map((token) => singularizeToken(token));
-}
-
 function roundNumber(value: number | null, fractionDigits = 4) {
   if (value === null || !Number.isFinite(value)) return null;
   const factor = 10 ** fractionDigits;
@@ -338,170 +325,12 @@ function sumNumbers(values: Array<number | null>) {
   return roundNumber(values.reduce<number>((sum, value) => sum + (value ?? 0), 0));
 }
 
-function tokensRoughlyMatch(left: string, right: string) {
-  return left === right;
-}
-
 /** A bare trailing weight denotes the total for this ingredient line, never a pack size. */
 function explicitLineWeight(text: string) {
   const match = text.match(/\(\s*(\d+(?:\.\d+)?)\s*(kg|g)\s*\)\s*$/i);
   if (!match) return null;
   const weight = Number(match[1]) * (match[2].toLowerCase() === "kg" ? 1000 : 1);
   return weight > 0 ? weight : null;
-}
-
-const LOW_SIGNAL_TOKENS = new Set([
-  "with",
-  "without",
-  "and",
-  "the",
-  "type",
-  "style",
-  "non",
-  "reduced",
-]);
-
-const PREPARED_FOOD_TOKENS = new Set([
-  "baked",
-  "biscuit",
-  "boiled",
-  "canned",
-  "centre",
-  "centres",
-  "cookie",
-  "creme",
-  "curry",
-  "dessert",
-  "filled",
-  "fondant",
-  "fried",
-  "ghee",
-  "gravy",
-  "homemade",
-  "ice",
-  "milk",
-  "mint",
-  "nog",
-  "oil",
-  "omelette",
-  "pancake",
-  "poached",
-  "pudding",
-  "reheated",
-  "sauce",
-  "scrambled",
-  "scoop",
-  "spread",
-  "stewed",
-  "sundae",
-  "wafer",
-  "water",
-  "white",
-  "yolk",
- ]);
-
-function scoreNutritionCatalogMatch(
-  query: string,
-  entry: NutritionCatalogEntry,
-) {
-  const normalizedQuery = normalizeSearchText(query);
-  const normalizedItem = normalizeSearchText(entry.item);
-  if (!normalizedQuery || !normalizedItem) return 0;
-
-  const queryTokens = normalizeSearchTokens(query).filter(
-    (token) => !LOW_SIGNAL_TOKENS.has(token),
-  );
-  const itemTokens = normalizeSearchTokens(entry.item);
-  if (!queryTokens.length || !itemTokens.length) return 0;
-
-  const matchedTokens = queryTokens.filter((queryToken) =>
-    itemTokens.some((itemToken) => tokensRoughlyMatch(queryToken, itemToken)),
-  );
-  const coverage = matchedTokens.length / queryTokens.length;
-  if (coverage < 0.75) return 0;
-  // The catalog's primary food (before the comma) must be represented in the query.
-  // This prevents a garnish or incidental ingredient from identifying a whole dish.
-  const primaryTokens = normalizeSearchTokens(entry.item.split(",")[0]);
-  if (!primaryTokens.some((token) => queryTokens.includes(token))) return 0;
-
-  let score = coverage * 100;
-  const headToken = queryTokens[queryTokens.length - 1] ?? "";
-
-  if (normalizedItem === normalizedQuery) score += 120;
-  if (itemTokens.includes(headToken)) score += 50;
-  if (
-    queryTokens.every((queryToken) =>
-      itemTokens.some((itemToken) => tokensRoughlyMatch(queryToken, itemToken)),
-    )
-  ) {
-    score += 60;
-  }
-
-  const extraTokens = itemTokens.filter(
-    (itemToken) =>
-      !queryTokens.some((queryToken) => tokensRoughlyMatch(queryToken, itemToken)),
-  );
-  score -= extraTokens.length * 4;
-  score -=
-    extraTokens.filter((token) => PREPARED_FOOD_TOKENS.has(token)).length * 18;
-
-  if (headToken === "egg") {
-    if (itemTokens.includes("chicken")) score += 15;
-    if (itemTokens.includes("whole")) score += 20;
-    if (itemTokens.includes("raw")) score += 20;
-    if (itemTokens.includes("white") || itemTokens.includes("yolk")) score -= 30;
-  }
-
-  if (
-    ["butter", "chocolate", "cocoa", "egg", "flour", "sugar"].includes(headToken)
-  ) {
-    score -=
-      extraTokens.filter((token) => PREPARED_FOOD_TOKENS.has(token)).length * 12;
-  }
-
-  if (headToken === "butter" && itemTokens[0] === "butter") score += 25;
-  if (headToken === "sugar" && itemTokens[0] === "sugar") score += 25;
-  if (headToken === "chocolate" && itemTokens[0] === "chocolate") score += 25;
-  if (headToken === "flour" && itemTokens[0] === "flour") score += 25;
-
-  const searchableTokens = normalizeSearchTokens(entry.searchableText);
-  const searchableCoverage =
-    searchableTokens.length > 0
-      ? queryTokens.filter((queryToken) =>
-          searchableTokens.some((candidateToken) =>
-            tokensRoughlyMatch(queryToken, candidateToken),
-          ),
-        ).length / queryTokens.length
-      : 0;
-
-  if (score < 100 && searchableCoverage >= 0.75) {
-    score = Math.max(score, searchableCoverage * 90);
-  }
-
-  return score;
-}
-
-function findBestNutritionCatalogMatch(
-  catalog: NutritionCatalogEntry[],
-  query: string,
-) {
-  query = query.replace(/\(\s*\d+(?:\.\d+)?\s*(?:kg|g)\s*\)\s*$/i, "").trim();
-  if (!normalizeSearchText(query)) return null;
-  const alias = NUTRITION_ALIASES[normalizeSearchTokens(query).join(" ")];
-  if (alias) {
-    const entry = catalog.find((candidate) => candidate.foodCode === alias);
-    return entry ? { entry, score: 330 } : null;
-  }
-
-  let best: { entry: NutritionCatalogEntry; score: number } | null = null;
-  for (const entry of catalog) {
-    const score = scoreNutritionCatalogMatch(query, entry);
-    if (!best || score > best.score) {
-      best = { entry, score };
-    }
-  }
-
-  return best && best.score >= 90 ? best : null;
 }
 
 function resolveNutritionAmountG(
@@ -921,7 +750,7 @@ export function estimateRecipeNutrition(options: {
       return resolveSubRecipeLine({ text, qty, unit, subRecipeId, options });
     }
 
-    const match = findBestNutritionCatalogMatch(options.catalog, matchText);
+    const match = findNutritionCatalogMatch(options.catalog, matchText);
     const amountG = resolveNutritionAmountG(
       qty,
       unit,
@@ -968,7 +797,7 @@ export function estimateRecipeNutrition(options: {
         unit === "EA" && explicitLineWeight(matchText) !== null
           ? "Using the parenthesised total weight for this line."
           : null,
-        match.entry.estimateNote,
+        match.entry.estimateNote ?? match.explanation,
       ].filter(Boolean).join(" ") || undefined,
     };
   });

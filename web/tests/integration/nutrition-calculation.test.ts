@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import supplements from "@/data/nutrition_supplements.json";
 import { estimateRecipeNutrition, type NutritionCatalogEntry, type NutritionRecipe } from "@/lib/recipeNutrition";
 import { loadNutritionRecipeGraph } from "@/lib/nutritionRecipeGraph";
+import { findNutritionCatalogMatch, normalizeNutritionFoodName } from "@/lib/nutritionMatching";
+import { NUTRITION_ALIASES } from "@/lib/nutritionAliases";
 
 const raw = JSON.parse(readFileSync("data/ingredients_nutrition.json", "utf8").replace(/(:\s*)NaN\b/g, "$1null"));
 const catalog: NutritionCatalogEntry[] = [...raw, ...supplements].map((r) => ({
@@ -95,5 +97,93 @@ describe("linked nutrition", () => {
     const graph = await loadNutritionRecipeGraph(root, fetcher);
     expect(fetcher).toHaveBeenCalledExactlyOnceWith(["sauce"]);
     expect(graph.size).toBe(2);
+  });
+});
+
+describe("catalog-wide ingredient normalization", () => {
+  it.each([
+    ["1 KG Panini baguette", "supplement-panini"],
+    ["200 G Real mayonnaise", "17-654"],
+    ["200 G Sauce Mayonnaise Light Heinz", "17-679"],
+    ["20 G Garlic Peeled", "13-244"],
+    ["20 G Garlic powder", "13-830"],
+    ["5 G Pepper Black Cracked", "13-880"],
+    ["5 G Pepper Whole Black", "13-880"],
+    ["10 G Salt Sea Maldon Tub", "17-367"],
+    ["100 ML Oil Olive Extra Virgin KTC", "17-038"],
+    ["100 ML Oil Rapeseed Extended Life", "17-041"],
+    ["100 G Sugar Caster FairTrade", "17-063"],
+    ["100 G Sugar Caster Flo Fairtrade", "17-063"],
+    ["100 G Brakes Plain Flour", "11-886"],
+    ["100 G Flour Self Raising", "11-888"],
+    ["1 L Water Cold", "17-377"],
+    ["2 EA Egg Medium Free Range", "12-937"],
+    ["20 G Herb Bunched Coriander", "13-888"],
+    ["20 G Spice Coriander Seeds", "13-875"],
+    ["20 G Fresh Herbs Basil 100gm Pack The United Fresh Consortium Lt 12650E", "13-804"],
+    ["20 G Herb Parsley Flat Leaf Bunch", "13-844"],
+    ["100 ML Cream Double Poly RT", "12-334"],
+    ["100 ML Milk Semi Skim Poly RT", "12-313"],
+    ["100 ML Milk Whole Pasteurised Standard RT", "12-596"],
+    ["150 G Tomato Catering Pack", "13-517"],
+    ["150 G Tomatoes Chopped Canned Riverdene", "13-530"],
+    ["150 G Carrot", "13-496"],
+    ["150 G Celery", "13-636"],
+    ["150 G Spinach", "13-572"],
+    ["700 G Tuna Chunks in Brine", "16-416"],
+    ["700 G Tuna Chunks in Sunflower Oil", "16-417"],
+  ])("resolves %s to the reviewed food", (text, code) => {
+    expect(estimateText(text).lines[0].foodCode).toBe(code);
+  });
+
+  it.each(["200 G Vegan real mayonnaise", "200 G Half fat real mayonnaise", "1 KG Gluten free panini", "1 KG Wholemeal panini", "200 G Garlic butter sauce", "200 G Mystery brand mayonnaise"])("does not discard meaningful or unknown words in %s", (text) => {
+    expect(estimateText(text).status).toBe("unavailable");
+  });
+  it("keeps modifiers and preserves the input ingredient", () => {
+    expect(normalizeNutritionFoodName("Brakes Light Mayonnaise 1kg Tub")).toBe("light mayonnaise");
+    expect(normalizeNutritionFoodName("Garlic dried")).toBe("garlic dried");
+    expect(normalizeNutritionFoodName("Gluten free panini")).toBe("gluten free panini");
+    const ingredient = { text: "200 G Real mayonnaise", qty: 200, unit: "G" };
+    const before = JSON.stringify(ingredient);
+    estimateRecipeNutrition({ ingredients: [ingredient], portions: 1, catalog });
+    expect(JSON.stringify(ingredient)).toBe(before);
+  });
+  it("leaves ambiguous catalog choices unresolved regardless of catalog order", () => {
+    const candidates = [
+      { ...catalog[0], foodCode: "a", item: "Testfood, red" },
+      { ...catalog[0], foodCode: "b", item: "Testfood, blue" },
+    ];
+    expect(findNutritionCatalogMatch(candidates, "Testfood")).toBeNull();
+    expect(findNutritionCatalogMatch([...candidates].reverse(), "Testfood")).toBeNull();
+  });
+  it("does not silently substitute a different food form", () => {
+    const candidates = [{ ...catalog[0], foodCode: "juice", item: "Carrot juice" }];
+    expect(findNutritionCatalogMatch(candidates, "Carrot")).toBeNull();
+    expect(findNutritionCatalogMatch([{ ...catalog[0], item: "Celery seeds" }], "Celery")).toBeNull();
+  });
+  it("keeps every reviewed alias backed by a catalog entry", () => {
+    const normalizedAliases = new Map<string, string>();
+    for (const [name, code] of Object.entries(NUTRITION_ALIASES)) {
+      expect(catalog.some((entry) => entry.foodCode === code), code).toBe(true);
+      const normalized = [...new Set(normalizeNutritionFoodName(name).split(" "))].sort().join(" ");
+      if (normalizedAliases.has(normalized)) expect(normalizedAliases.get(normalized)).toBe(code);
+      normalizedAliases.set(normalized, code);
+    }
+  });
+  it("keeps indexed results isolated between catalogs", () => {
+    const food = { ...catalog[0], foodCode: "test", item: "Examplefood" };
+    expect(findNutritionCatalogMatch([food], "Examplefood")?.entry).toBe(food);
+    expect(findNutritionCatalogMatch([], "Examplefood")).toBeNull();
+  });
+  it("includes the panini and full-fat mayonnaise in the tuna melt", () => {
+    const result = estimateRecipeNutrition({ ingredients: [
+      { text: "1 KG Panini baguette" }, { text: "200 G Real mayonnaise" },
+      { text: "700 G Tuna Chunks in Brine" }, { text: "500 G Mature cheddar cheese" },
+      { text: "250 G Sweetcorn Canned In Water" }, { text: "3 G Black pepper" },
+    ], portions: 10, catalog });
+    expect(result.matchedIngredientCount).toBe(6);
+    expect(result.status).toBe("ready");
+    expect(result.lines[0].amountG).toBe(1000);
+    expect(result.lines[1].amountG).toBe(200);
   });
 });
